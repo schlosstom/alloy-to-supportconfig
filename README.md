@@ -1,5 +1,8 @@
 # Grafana Alloy Supportconfig Integration
 
+## DRAFT !!!
+
+
 A lightweight, database-free solution to buffer system metrics on SLES and visualize them using a self-contained Grafana dashboard.
 
 ## SLES Client Setup
