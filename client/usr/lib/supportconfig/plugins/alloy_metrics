@@ -1,0 +1,91 @@
+#!/bin/bash
+# /usr/lib/supportconfig/plugins/alloy_metrics
+
+LOG_DIR="/var/log/alloy-metrics"
+MINUTES_BACK=${ALLOY_MINUTES:-120}
+CUTOFF_SEC=$(( $(date +%s) - (MINUTES_BACK * 60) ))
+
+echo "timestamp,cpu_busy_pct,cpu_iowait_pct,mem_used_mb,mem_avail_mb,load1"
+
+find "$LOG_DIR" -name "metrics*.jsonl" -mmin -"$((MINUTES_BACK + 60))" 2>/dev/null | sort | xargs -r cat | \
+awk -v cutoff="$CUTOFF_SEC" '
+{
+    line = $0
+    while (match(line, /"name":"[^"]+"/)) {
+        mname = substr(line, RSTART+8, RLENGTH-9)
+        line = substr(line, RSTART + RLENGTH)
+
+        next_m = index(line, "\"name\":\"")
+        chunk = (next_m > 0) ? substr(line, 1, next_m - 1) : line
+
+        while (match(chunk, /"timeUnixNano":"[0-9]+"/)) {
+            ts_nano = substr(chunk, RSTART+16, RLENGTH-17)
+            ts_sec = int(substr(ts_nano, 1, length(ts_nano) - 9))
+            dp_rest = substr(chunk, RSTART + RLENGTH)
+
+            next_dp = index(dp_rest, "\"timeUnixNano\"")
+            dp = (next_dp > 0) ? substr(dp_rest, 1, next_dp - 1) : dp_rest
+            chunk = (next_dp > 0) ? substr(dp_rest, next_dp) : ""
+
+            if (ts_sec < cutoff) continue
+
+            val = 0
+            if (match(dp, /"asDouble":[-0-9.eE+]+/)) {
+                val = substr(dp, RSTART+11, RLENGTH-11) + 0
+            } else if (match(dp, /"asInt":"[-0-9]+"/)) {
+                val = substr(dp, RSTART+9, RLENGTH-10) + 0
+            }
+
+            timestamps[ts_sec] = 1
+
+            if (mname == "node_cpu_seconds_total") {
+                cpu_total[ts_sec] += val
+                if (dp ~ /"mode","value":\{"stringValue":"idle"\}/) {
+                    cpu_idle[ts_sec] += val
+                } else if (dp ~ /"mode","value":\{"stringValue":"iowait"\}/) {
+                    cpu_iowait[ts_sec] += val
+                }
+            } else if (mname == "node_memory_MemTotal_bytes") {
+                mem_total[ts_sec] = val
+            } else if (mname == "node_memory_MemAvailable_bytes") {
+                mem_avail[ts_sec] = val
+            } else if (mname == "node_load1") {
+                load1[ts_sec] = val
+            }
+        }
+    }
+}
+END {
+    n = 0
+    for (t in timestamps) {
+        n++
+        ts_list[n] = t + 0
+    }
+    for (i = 1; i <= n; i++) {
+        for (j = i + 1; j <= n; j++) {
+            if (ts_list[i] > ts_list[j]) {
+                tmp = ts_list[i]; ts_list[i] = ts_list[j]; ts_list[j] = tmp
+            }
+        }
+    }
+
+    for (i = 1; i <= n; i++) {
+        t = ts_list[i]
+        iso = strftime("%Y-%m-%dT%H:%M:%SZ", t, 1)
+        mem_tot_mb = (mem_total[t] > 0) ? mem_total[t] / 1048576 : 0
+        mem_av_mb  = (mem_avail[t] > 0) ? mem_avail[t] / 1048576 : 0
+        mem_us_mb  = (mem_tot_mb > 0) ? mem_tot_mb - mem_av_mb : 0
+
+        if (i > 1) {
+            prev = ts_list[i-1]
+            d_tot = cpu_total[t] - cpu_total[prev]
+            d_idle = cpu_idle[t] - cpu_idle[prev]
+            d_iow = cpu_iowait[t] - cpu_iowait[prev]
+
+            busy_pct = (d_tot > 0) ? ((d_tot - d_idle) / d_tot) * 100 : 0
+            iow_pct  = (d_tot > 0) ? (d_iow / d_tot) * 100 : 0
+
+            printf "%s,%.2f,%.2f,%.0f,%.0f,%.2f\n", iso, busy_pct, iow_pct, mem_us_mb, mem_av_mb, load1[t]
+        }
+    }
+}'

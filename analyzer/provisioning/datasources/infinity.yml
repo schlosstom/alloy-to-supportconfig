@@ -1,0 +1,10 @@
+apiVersion: 1
+deleteDatasources:
+  - name: Infinity
+    orgId: 1
+datasources:
+  - name: Infinity
+    type: yesoreyeram-infinity-datasource
+    uid: infinity-csv
+    access: proxy
+    isDefault: true

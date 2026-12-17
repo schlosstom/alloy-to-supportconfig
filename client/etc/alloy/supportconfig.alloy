@@ -1,0 +1,35 @@
+prometheus.exporter.unix "host" {
+  set_collectors = ["cpu", "meminfo", "loadavg", "diskstats", "vmstat"]
+}
+
+prometheus.scrape "host_scrape" {
+  targets         = prometheus.exporter.unix.host.targets
+  forward_to      = [prometheus.relabel.filter_essentials.receiver]
+  scrape_interval = "15s"
+}
+
+prometheus.relabel "filter_essentials" {
+  forward_to = [otelcol.receiver.prometheus.to_otel.receiver]
+
+  rule {
+    source_labels = ["__name__"]
+    regex         = "(node_cpu_seconds_total|node_memory_MemTotal_bytes|node_memory_MemAvailable_bytes|node_memory_SwapTotal_bytes|node_memory_SwapFree_bytes|node_load1|node_load5|node_disk_io_time_seconds_total)"
+    action        = "keep"
+  }
+}
+
+otelcol.receiver.prometheus "to_otel" {
+  output {
+    metrics = [otelcol.exporter.file.local_buffer.input]
+  }
+}
+
+otelcol.exporter.file "local_buffer" {
+  path = "/var/log/alloy-metrics/metrics.jsonl"
+
+  rotation {
+    max_megabytes = 15
+    max_days      = 1
+    max_backups   = 1
+  }
+}
