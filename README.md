@@ -8,27 +8,32 @@ A lightweight, database-free solution to buffer system metrics on SLES and visua
 ## SLES Client Setup
 
 1.  **Install/Configure Alloy:**
-    Ensure Grafana Alloy is installed. Configure the pipeline using `client/etc/alloy/supportconfig.alloy`.
-2.  **Stability Override:**
-    Copy `client/etc/systemd/system/alloy.service.d/override.conf` to `/etc/systemd/system/alloy.service.d/override.conf`.
-3.  **Buffer Directory:**
+    Ensure Grafana Alloy is installed. Configure the pipeline by placing `supportconfig.alloy` in `/etc/alloy/supportconfig.alloy`.
+2.  **Process Multiple Configs:**
+    To make Alloy load all config files in the directory instead of a single file, change the `CONFIG_FILE` line in `/etc/sysconfig/alloy` to:
+    ```bash
+    CONFIG_FILE="/etc/alloy/"
+    ```
+3.  **Stability Override:**
+    Place `override.conf` in `/etc/systemd/system/alloy.service.d/override.conf`.
+4.  **Buffer Directory:**
     Create the log directory:
     ```bash
     sudo mkdir -p /var/log/alloy-metrics
     sudo chown alloy:alloy /var/log/alloy-metrics
     ```
-4.  **Validate & Start:**
+5.  **Validate & Start:**
     ```bash
     sudo alloy validate --stability.level=public-preview /etc/alloy/
     sudo systemctl daemon-reload
     sudo systemctl restart alloy
     ```
-5.  **Install Plugin:**
-    Copy `client/usr/lib/supportconfig/plugins/alloy_metrics` to `/usr/lib/supportconfig/plugins/alloy_metrics` and ensure it is executable:
+6.  **Install Plugin:**
+    Place `alloy_metrics` in `/usr/lib/supportconfig/plugins/alloy_metrics` and ensure it is executable:
     ```bash
     sudo chmod +x /usr/lib/supportconfig/plugins/alloy_metrics
     ```
-6.  **Test:**
+7.  **Test:**
     Run the plugin manually to test (default lookback is 120 minutes):
     ```bash
     ALLOY_MINUTES=120 sudo /usr/lib/supportconfig/plugins/alloy_metrics
